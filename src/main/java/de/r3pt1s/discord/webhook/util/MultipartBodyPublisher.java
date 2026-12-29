@@ -1,11 +1,7 @@
 package de.r3pt1s.discord.webhook.util;
 
-import java.io.IOException;
-import java.io.UncheckedIOException;
 import java.net.http.HttpRequest;
 import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
-import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
@@ -25,18 +21,13 @@ public final class MultipartBodyPublisher {
         return this;
     }
 
-    public MultipartBodyPublisher addFilePart(String name, String filePath, String mimeType, String fileName) {
-        try {
-            byte[] fileBytes = Files.readAllBytes(Path.of(filePath));
-            String header = "--" + boundary + "\r\n"
-                    + "Content-Disposition: form-data; name=\"" + name + "\"; filename=\"" + fileName + "\"\r\n"
-                    + "Content-Type: " + mimeType + "\r\n\r\n";
-            parts.add(header.getBytes(StandardCharsets.UTF_8));
-            parts.add(fileBytes);
-            parts.add("\r\n".getBytes(StandardCharsets.UTF_8));
-        } catch (IOException e) {
-            throw new UncheckedIOException(e);
-        }
+    public MultipartBodyPublisher addFilePart(String name, byte[] content, String mimeType, String fileName) {
+        String header = "--" + boundary + "\r\n"
+                + "Content-Disposition: form-data; name=\"" + name + "\"; filename=\"" + fileName + "\"\r\n"
+                + "Content-Type: " + mimeType + "\r\n\r\n";
+        parts.add(header.getBytes(StandardCharsets.UTF_8));
+        parts.add(content);
+        parts.add("\r\n".getBytes(StandardCharsets.UTF_8));
         return this;
     }
 

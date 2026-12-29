@@ -168,16 +168,34 @@ public final class WebhookTest {
     }
 
     @Test
+    void keepsQueryOfTheUrl() {
+        Webhook thread = Webhook.create(webhook.getUrl() + "?thread_id=7");
+        thread.createMessage().setContent("a").send().join();
+        thread.createMessage(true, null, false).setContent("b").send().join();
+        thread.editMessage("42", thread.createMessage().withComponents()).join();
+        assertEquals(List.of(
+                "POST /hook?thread_id=7 {\"content\":\"a\"}",
+                "POST /hook?thread_id=7&wait=true {\"content\":\"b\"}",
+                "PATCH /hook/messages/42?thread_id=7&with_components=true {\"components\":[]}"
+        ), requests);
+    }
+
+    @Test
     void uploadsFilesAsMultipart() throws Exception {
         Path file = Files.createTempFile("webhook", ".txt");
         try {
             Files.writeString(file, "DATA");
-            assertTrue(webhook.createMessage().addFile(file.toString(), "text/plain", "log.txt").send().join().isSuccess());
+            assertTrue(webhook.createMessage()
+                    .addFile(file.toString(), "text/plain", "log.txt")
+                    .addFile("BYTES".getBytes(StandardCharsets.UTF_8), "text/plain", "bytes.txt")
+                    .send().join().isSuccess());
         } finally {
             Files.delete(file);
         }
         assertTrue(requests.get(0).contains("name=\"payload_json\""));
         assertTrue(requests.get(0).contains("name=\"files[0]\"; filename=\"log.txt\""));
         assertTrue(requests.get(0).contains("DATA"));
+        assertTrue(requests.get(0).contains("name=\"files[1]\"; filename=\"bytes.txt\""));
+        assertTrue(requests.get(0).contains("BYTES"));
     }
 }

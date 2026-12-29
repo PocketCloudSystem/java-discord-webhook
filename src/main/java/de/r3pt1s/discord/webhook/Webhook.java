@@ -11,6 +11,7 @@ import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.time.Duration;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.StringJoiner;
@@ -81,6 +82,7 @@ public final class Webhook {
             URI uri = buildUri("/messages/" + messageId, false, message.getThreadId(), message.isWithComponents());
             Map<String, Object> data = message.write();
             data.keySet().retainAll(EDITABLE_FIELDS);
+            if (message.isWithComponents()) data.putIfAbsent("components", List.of());
             return enqueue(buildRequest("PATCH", uri, data, message));
         } catch (Exception e) {
             return CompletableFuture.failedFuture(e);
@@ -124,11 +126,13 @@ public final class Webhook {
     }
 
     private URI buildUri(String path, boolean wait, String threadId, boolean withComponents) {
+        String[] base = url.split("\\?", 2);
         StringJoiner params = new StringJoiner("&", "?", "").setEmptyValue("");
+        if (base.length == 2) params.add(base[1]);
         if (wait) params.add("wait=true");
         if (threadId != null) params.add("thread_id=" + threadId);
         if (withComponents) params.add("with_components=true");
-        return URI.create(url + path + params);
+        return URI.create(base[0] + path + params);
     }
 
     private HttpRequest.Builder newRequest(URI uri) {
@@ -146,7 +150,7 @@ public final class Webhook {
 
         MultipartBodyPublisher multipart = MultipartBodyPublisher.create();
         multipart.addPart("payload_json", json);
-        message.getFiles().forEach((id, file) -> multipart.addFilePart("files[" + id + "]", file[0], file[1], file[2]));
+        message.getFiles().forEach((id, file) -> multipart.addFilePart("files[" + id + "]", file.content(), file.mimeType(), file.fileName()));
 
         return newRequest(uri)
                 .header("Content-Type", multipart.getContentType())

@@ -3,6 +3,7 @@ package de.r3pt1s.discord.webhook.message;
 import de.r3pt1s.discord.webhook.Webhook;
 import de.r3pt1s.discord.webhook.WebhookResponse;
 import de.r3pt1s.discord.webhook.message.attachment.Attachment;
+import de.r3pt1s.discord.webhook.message.attachment.FileUpload;
 import de.r3pt1s.discord.webhook.message.component.MessageComponent;
 import de.r3pt1s.discord.webhook.message.component.misc.ActionRowChildComponent;
 import de.r3pt1s.discord.webhook.message.component.misc.ComponentType;
@@ -38,8 +39,7 @@ public final class Message implements Writeable {
     private AllowedMention allowedMention = null;
     private final List<MessageComponent> components = new ArrayList<>();
 
-    // fileId -> [path, mimeType, fileName]
-    private final Map<Integer, String[]> files = new LinkedHashMap<>();
+    private final Map<Integer, FileUpload> files = new LinkedHashMap<>();
     private final Map<Integer, Attachment> attachments = new LinkedHashMap<>();
 
     private int flags = 0;
@@ -202,8 +202,12 @@ public final class Message implements Writeable {
 
         if (postedFileName == null) postedFileName = path.getFileName().toString();
 
+        return addFile(Files.readAllBytes(path), mimeType, postedFileName);
+    }
+
+    public Message addFile(byte[] content, String mimeType, String postedFileName) {
         int attachmentId = internalFileCounter++;
-        files.put(attachmentId, new String[]{filePath, mimeType, postedFileName});
+        files.put(attachmentId, new FileUpload(content, mimeType, postedFileName));
         attachments.put(attachmentId, new Attachment(attachmentId, postedFileName));
         return this;
     }

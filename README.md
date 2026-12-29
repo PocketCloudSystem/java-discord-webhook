@@ -34,7 +34,7 @@ webhook.getMessage(id);
 webhook.deleteMessage(id);
 ```
 
-Fields that are not set stay unchanged when editing. Adding files to an edit replaces the existing attachments.
+Fields that are not set stay unchanged when editing. Adding files to an edit replaces the existing attachments. An edit with `withComponents()` and no components removes the existing ones.
 
 ## Files in embeds
 
@@ -44,6 +44,8 @@ webhook.createMessage()
         .addEmbed(Embed.create().setImage("attachment://stats.png", null, null, null))
         .send();
 ```
+
+`addFile` also accepts a `byte[]` with a MIME type and file name.
 
 ## Components
 
