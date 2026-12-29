@@ -5,6 +5,7 @@ import de.r3pt1s.discord.webhook.WebhookResponse;
 import de.r3pt1s.discord.webhook.message.attachment.Attachment;
 import de.r3pt1s.discord.webhook.message.component.MessageComponent;
 import de.r3pt1s.discord.webhook.message.component.misc.ActionRowChildComponent;
+import de.r3pt1s.discord.webhook.message.component.misc.ComponentType;
 import de.r3pt1s.discord.webhook.message.embed.Embed;
 import de.r3pt1s.discord.webhook.message.mention.AllowedMention;
 import de.r3pt1s.discord.webhook.poll.Poll;
@@ -24,10 +25,11 @@ public final class Message implements Writeable {
 
     public static final int MAX_CONTENT_CHARACTERS = 2000;
     public static final int MAX_EMBEDS = 10;
+    public static final int MAX_EMBED_CHARACTERS = 6000;
 
     private int internalFileCounter = 0;
 
-    private String content = "";
+    private String content = null;
     private String username = null;
     private String avatarUrl = null;
     private boolean textToSpeech = false;
@@ -121,7 +123,7 @@ public final class Message implements Writeable {
      * Sets the message content (capped at {@value MAX_CONTENT_CHARACTERS} characters).
      */
     public Message setContent(String text) {
-        if (text.length() > MAX_CONTENT_CHARACTERS) text = text.substring(0, MAX_CONTENT_CHARACTERS);
+        if (text != null && text.length() > MAX_CONTENT_CHARACTERS) text = text.substring(0, MAX_CONTENT_CHARACTERS);
         this.content = text;
         return this;
     }
@@ -179,6 +181,8 @@ public final class Message implements Writeable {
         if (component instanceof ActionRowChildComponent)
             throw new IllegalArgumentException(component.getType().name() + " components need to be wrapped around an ActionRow");
         components.add(component);
+        withComponents = true;
+        if (component.getType() != ComponentType.ACTION_ROW) addFlag(MessageFlag.IS_COMPONENTS_V2);
         return this;
     }
 
@@ -249,11 +253,13 @@ public final class Message implements Writeable {
 
     @Override
     public Map<String, Object> write() {
-        Map<String, Object> data = new LinkedHashMap<>();
-        data.put("content", content);
-        data.put("tts", textToSpeech);
-        data.put("embeds", embeds.stream().map(Embed::write).toList());
+        if (embeds.stream().mapToInt(Embed::countCharacters).sum() > MAX_EMBED_CHARACTERS)
+            throw new IllegalStateException("All embeds combined are limited to " + MAX_EMBED_CHARACTERS + " characters");
 
+        Map<String, Object> data = new LinkedHashMap<>();
+        if (content != null) data.put("content", content);
+        if (textToSpeech) data.put("tts", true);
+        if (!embeds.isEmpty()) data.put("embeds", embeds.stream().map(Embed::write).toList());
         if (username != null) data.put("username", username);
         if (avatarUrl != null) data.put("avatar_url", avatarUrl);
         if (allowedMention != null) data.put("allowed_mentions", allowedMention.write());
@@ -263,10 +269,7 @@ public final class Message implements Writeable {
         if (!threadAppliedTags.isEmpty()) data.put("applied_tags", threadAppliedTags);
         if (poll != null) data.put("poll", poll.write());
 
-        if (!files.isEmpty()) {
-            data.put("attachments", attachments.values().stream().map(Attachment::write).toList());
-            data.put("files", files);
-        }
+        if (!files.isEmpty()) data.put("attachments", attachments.values().stream().map(Attachment::write).toList());
 
         return data;
     }

@@ -44,7 +44,7 @@ public final class MentionableSelectComponent extends CustomComponent implements
     @Override
     public Map<String, Object> getComponentData() {
         int count = defaultValues.size();
-        if (minValues != null && count < minValues)
+        if (count > 0 && minValues != null && count < minValues)
             throw new IllegalStateException("defaultValues cannot be less than " + minValues);
         if (maxValues != null && count > maxValues)
             throw new IllegalStateException("defaultValues cannot be greater than " + maxValues);

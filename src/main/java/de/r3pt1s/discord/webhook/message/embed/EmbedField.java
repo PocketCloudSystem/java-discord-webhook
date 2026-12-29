@@ -10,6 +10,9 @@ import java.util.Map;
 @Getter
 public final class EmbedField implements Writeable {
 
+    public static final int MAX_NAME_LENGTH = 256;
+    public static final int MAX_VALUE_LENGTH = 1024;
+
     private final String name;
     private final String value;
     private final Boolean inline;
@@ -30,6 +33,8 @@ public final class EmbedField implements Writeable {
     }
 
     public static EmbedField create(String name, String value, Boolean inline) {
+        WebhookHelper.validateLength(name, MAX_NAME_LENGTH, "Field name");
+        WebhookHelper.validateLength(value, MAX_VALUE_LENGTH, "Field value");
         return new EmbedField(name, value, inline);
     }
 }

@@ -27,6 +27,16 @@ public final class WebhookHelper {
         validateUrl(url, null);
     }
 
+    public static void validateMediaUrl(String url, String name) {
+        if (url != null && url.startsWith("attachment://")) return;
+        validateUrl(url, name);
+    }
+
+    public static void validateLength(String value, int maxLength, String name) {
+        if (value != null && value.length() > maxLength)
+            throw new IllegalArgumentException(name + " is limited to " + maxLength + " characters");
+    }
+
     @SuppressWarnings("unchecked")
     public static Map<String, Object> removeNullFields(Map<String, Object> data) {
         Map<String, Object> result = new HashMap<>();

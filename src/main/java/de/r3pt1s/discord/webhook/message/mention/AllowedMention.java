@@ -1,6 +1,5 @@
 package de.r3pt1s.discord.webhook.message.mention;
 
-import de.r3pt1s.discord.webhook.util.WebhookHelper;
 import de.r3pt1s.discord.webhook.util.Writeable;
 import lombok.Getter;
 
@@ -45,7 +44,7 @@ public final class AllowedMention implements Writeable {
         map.put("parse", allowedMentions);
         map.put("roles", roles);
         map.put("users", users);
-        return WebhookHelper.removeNullFields(map);
+        return map;
     }
 
     public static AllowedMention create() {

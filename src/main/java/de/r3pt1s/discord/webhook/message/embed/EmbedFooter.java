@@ -10,6 +10,8 @@ import java.util.Map;
 @Getter
 public final class EmbedFooter implements Writeable {
 
+    public static final int MAX_TEXT_LENGTH = 2048;
+
     private final String text;
     private final String iconUrl;
     private final String proxyIconUrl;
@@ -30,6 +32,7 @@ public final class EmbedFooter implements Writeable {
     }
 
     public static EmbedFooter create(String text, String iconUrl, String proxyIconUrl) {
+        WebhookHelper.validateLength(text, MAX_TEXT_LENGTH, "Footer text");
         return new EmbedFooter(text, iconUrl, proxyIconUrl);
     }
 }

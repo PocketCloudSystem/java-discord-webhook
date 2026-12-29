@@ -7,7 +7,7 @@ import de.r3pt1s.discord.webhook.util.Writeable;
 import java.util.LinkedHashMap;
 import java.util.Map;
 
-public record PollAnswer(int answerId, String answer, PartialEmoji emoji) implements Writeable {
+public record PollAnswer(String answer, PartialEmoji emoji) implements Writeable {
 
     @Override
     public Map<String, Object> write() {
@@ -16,7 +16,6 @@ public record PollAnswer(int answerId, String answer, PartialEmoji emoji) implem
         pollMedia.put("emoji", emoji != null ? emoji.write() : null);
 
         Map<String, Object> map = new LinkedHashMap<>();
-        map.put("answer_id", answerId);
         map.put("poll_media", WebhookHelper.removeNullFields(pollMedia));
         return WebhookHelper.removeNullFields(map);
     }

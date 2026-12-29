@@ -10,6 +10,8 @@ import java.util.Map;
 @Getter
 public final class EmbedAuthor implements Writeable {
 
+    public static final int MAX_NAME_LENGTH = 256;
+
     private final String name;
     private final String url;
     private final String iconUrl;
@@ -33,6 +35,7 @@ public final class EmbedAuthor implements Writeable {
     }
 
     public static EmbedAuthor create(String name, String url, String iconUrl, String proxyIconUrl) {
+        WebhookHelper.validateLength(name, MAX_NAME_LENGTH, "Author name");
         return new EmbedAuthor(name, url, iconUrl, proxyIconUrl);
     }
 }

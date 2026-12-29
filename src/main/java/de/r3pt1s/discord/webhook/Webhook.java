@@ -2,6 +2,7 @@ package de.r3pt1s.discord.webhook;
 
 import de.r3pt1s.discord.webhook.message.Message;
 import de.r3pt1s.discord.webhook.util.MultipartBodyPublisher;
+import lombok.AccessLevel;
 import lombok.Getter;
 import tools.jackson.databind.ObjectMapper;
 
@@ -11,8 +12,10 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.time.Duration;
 import java.util.Map;
+import java.util.Set;
 import java.util.StringJoiner;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.TimeUnit;
 
 @Getter
 public final class Webhook {
@@ -21,12 +24,19 @@ public final class Webhook {
             .connectTimeout(Duration.ofSeconds(10))
             .build();
 
-    private static final ObjectMapper OBJECT_MAPPER = new ObjectMapper();
+    static final ObjectMapper OBJECT_MAPPER = new ObjectMapper();
+
+    private static final int MAX_RETRIES = 5;
+    private static final long MAX_RETRY_DELAY_MILLIS = 60_000;
+    private static final Set<String> EDITABLE_FIELDS = Set.of("content", "embeds", "flags", "allowed_mentions", "components", "attachments");
 
     private String defaultUsername = "";
     private String defaultAvatarUrl = "";
 
     private final String url;
+
+    @Getter(AccessLevel.NONE)
+    private CompletableFuture<WebhookResponse> lastRequest = CompletableFuture.completedFuture(null);
 
     /**
      * @param url The base Discord webhook URL
@@ -59,66 +69,88 @@ public final class Webhook {
      */
     public CompletableFuture<WebhookResponse> send(Message message) {
         try {
-            String targetUrl = buildUrl(message);
-            Map<String, Object> data = message.write();
-            boolean hasFiles = !message.getFiles().isEmpty();
-
-            HttpRequest request;
-            if (hasFiles) {
-                request = buildMultipartRequest(targetUrl, data, message);
-            } else {
-                request = buildJsonRequest(targetUrl, data);
-            }
-
-            return HTTP_CLIENT.sendAsync(request, HttpResponse.BodyHandlers.ofString())
-                    .thenApply(response -> new WebhookResponse(response.body(), response.statusCode()));
-
+            URI uri = buildUri("", message.isWait(), message.getThreadId(), message.isWithComponents());
+            return enqueue(buildRequest("POST", uri, message.write(), message));
         } catch (Exception e) {
             return CompletableFuture.failedFuture(e);
         }
     }
 
-    private String buildUrl(Message message) {
-        StringJoiner params = new StringJoiner("&");
-        if (message.isWait()) params.add("wait=true");
-        if (message.getThreadId() != null) params.add("thread_id=" + message.getThreadId());
-        if (message.isWithComponents()) params.add("with_components=true");
-        return params.length() == 0 ? url : url + "?" + params;
+    public CompletableFuture<WebhookResponse> editMessage(String messageId, Message message) {
+        try {
+            URI uri = buildUri("/messages/" + messageId, false, message.getThreadId(), message.isWithComponents());
+            Map<String, Object> data = message.write();
+            data.keySet().retainAll(EDITABLE_FIELDS);
+            return enqueue(buildRequest("PATCH", uri, data, message));
+        } catch (Exception e) {
+            return CompletableFuture.failedFuture(e);
+        }
     }
 
-    private HttpRequest buildJsonRequest(String targetUrl, Map<String, Object> data) {
-        // Strip the internal "files" key before serializing (no files in JSON path)
-        data.remove("files");
+    public CompletableFuture<WebhookResponse> getMessage(String messageId, String threadId) {
+        return enqueue(newRequest(buildUri("/messages/" + messageId, false, threadId, false)).GET().build());
+    }
 
+    public CompletableFuture<WebhookResponse> getMessage(String messageId) {
+        return getMessage(messageId, null);
+    }
+
+    public CompletableFuture<WebhookResponse> deleteMessage(String messageId, String threadId) {
+        return enqueue(newRequest(buildUri("/messages/" + messageId, false, threadId, false)).DELETE().build());
+    }
+
+    public CompletableFuture<WebhookResponse> deleteMessage(String messageId) {
+        return deleteMessage(messageId, null);
+    }
+
+    private synchronized CompletableFuture<WebhookResponse> enqueue(HttpRequest request) {
+        lastRequest = lastRequest
+                .handle((response, error) -> null)
+                .thenCompose(ignored -> execute(request, MAX_RETRIES));
+        return lastRequest.copy();
+    }
+
+    private CompletableFuture<WebhookResponse> execute(HttpRequest request, int retriesLeft) {
+        return HTTP_CLIENT.sendAsync(request, HttpResponse.BodyHandlers.ofString())
+                .thenApply(response -> new WebhookResponse(response.body(), response.statusCode(), response.headers()))
+                .thenCompose(response -> {
+                    long delay = response.retryAfterMillis();
+                    if (!response.isRateLimited() || retriesLeft == 0 || delay > MAX_RETRY_DELAY_MILLIS)
+                        return CompletableFuture.completedFuture(response);
+
+                    return CompletableFuture.runAsync(() -> {}, CompletableFuture.delayedExecutor(delay, TimeUnit.MILLISECONDS))
+                            .thenCompose(ignored -> execute(request, retriesLeft - 1));
+                });
+    }
+
+    private URI buildUri(String path, boolean wait, String threadId, boolean withComponents) {
+        StringJoiner params = new StringJoiner("&", "?", "").setEmptyValue("");
+        if (wait) params.add("wait=true");
+        if (threadId != null) params.add("thread_id=" + threadId);
+        if (withComponents) params.add("with_components=true");
+        return URI.create(url + path + params);
+    }
+
+    private HttpRequest.Builder newRequest(URI uri) {
+        return HttpRequest.newBuilder(uri).timeout(Duration.ofSeconds(10));
+    }
+
+    private HttpRequest buildRequest(String method, URI uri, Map<String, Object> data, Message message) {
         String json = OBJECT_MAPPER.writeValueAsString(data);
-        return HttpRequest.newBuilder()
-                .uri(URI.create(targetUrl))
-                .timeout(Duration.ofSeconds(10))
-                .header("Content-Type", "application/json")
-                .POST(HttpRequest.BodyPublishers.ofString(json))
-                .build();
-    }
-
-    private HttpRequest buildMultipartRequest(String targetUrl, Map<String, Object> data, Message message) {
-        // Build payload_json (everything except the files map itself)
-        Map<String, Object> payloadData = new java.util.LinkedHashMap<>(data);
-        payloadData.remove("files");
-        String payloadJson = OBJECT_MAPPER.writeValueAsString(payloadData);
-
-        MultipartBodyPublisher multipart = MultipartBodyPublisher.create();
-        multipart.addPart("payload_json", payloadJson);
-
-        for (Map.Entry<Integer, String[]> entry : message.getFiles().entrySet()) {
-            String[] fileData = entry.getValue();
-            // fileData: [filePath, mimeType, postedFileName]
-            multipart.addFilePart("files[" + entry.getKey() + "]", fileData[0], fileData[1], fileData[2]);
+        if (message.getFiles().isEmpty()) {
+            return newRequest(uri)
+                    .header("Content-Type", "application/json")
+                    .method(method, HttpRequest.BodyPublishers.ofString(json))
+                    .build();
         }
 
-        return HttpRequest.newBuilder()
-                .uri(URI.create(targetUrl))
-                .timeout(Duration.ofSeconds(10))
+        MultipartBodyPublisher multipart = MultipartBodyPublisher.create();
+        multipart.addPart("payload_json", json);
+        message.getFiles().forEach((id, file) -> multipart.addFilePart("files[" + id + "]", file[0], file[1], file[2]));
+
+        return newRequest(uri)
                 .header("Content-Type", multipart.getContentType())
-                .POST(multipart.build())
+                .method(method, multipart.build())
                 .build();
     }
 
